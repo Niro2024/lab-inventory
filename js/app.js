@@ -307,7 +307,7 @@ function viewItemForm({ editId, type: askedType } = {}) {
         status.textContent = `⚠ ${t('casCorrected', { from: typed, to: r.cas })}`;
       } else if (keepCas && r.cas && normalizeCas(typed) !== r.cas) {
         status.textContent = `⚠ ${t('casMismatch', r.cas)}`;
-      } else status.textContent = `✓ ${t('pubchemFilled', r.title)}`;
+      } else status.textContent = `✓ ${t('pubchemFilled', { title: r.title, source: r.source })}`;
     } catch (e) { status.textContent = `${t('pubchemError')} (${e.message})`; }
   };
 

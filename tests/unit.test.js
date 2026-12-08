@@ -2,7 +2,7 @@
 import { isValidCas, normalizeCas } from '../js/cas.js';
 import { searchItems, scoreItem } from '../js/search.js';
 import { STRINGS } from '../js/i18n.js';
-import { parseProperties, parseSynonyms, parseGhs, lookup } from '../js/pubchem.js';
+import { parseProperties, parseSynonyms, parseGhs, lookup, cleanName } from '../js/pubchem.js';
 import { exportRows, EXPORT_COLUMNS } from '../js/export.js';
 import { createDb, mockBackend, shelfPath } from '../js/db.js';
 
@@ -63,6 +63,51 @@ test('PubChem: lookup() combines the three calls', async () => {
   eq(r.cas, '67-63-0'); eq(r.formula, 'C3H8O'); ok(r.ghs.includes('H225')); ok(r.sds_url.includes('/compound/3776'));
   eq(await lookup({ name: '' }, fakeFetch), null);
   eq(await lookup({ name: 'nothing' }, async () => ({ ok: false, status: 404 })), null);
+});
+
+test('lookup: label grade words are dropped from the name', () => {
+  eq(cleanName('Tetrahydrofuran (stab./BHT) AR'), 'Tetrahydrofuran');
+  eq(cleanName('Toluene anhydrous, 99.8%'), 'Toluene');
+  eq(cleanName('Methanol Abs. CP'), 'Methanol');
+  eq(cleanName('p-Xylene puriss. p.a., ≥99.0%'), 'p-Xylene');
+  eq(cleanName('Butyl acetate ReagentPlus®'), 'Butyl acetate');
+});
+
+test('lookup: PubChem miss falls back to a spelling fix, then NCI CACTUS, then Wikidata', async () => {
+  const pubchemOnlyByCas = { property: 'properties', synonyms: 'synonyms', pug_view: 'ghs' };
+  const json = j => ({ ok: true, json: async () => j, text: async () => String(j) });
+  const miss = { ok: false, status: 404 };
+  // spelling: PubChem suggests the right name, which it then knows
+  let r = await lookup({ name: 'isopropanl' }, async url => {
+    if (url.includes('autocomplete')) return json({ dictionary_terms: { compound: ['isopropanol'] } });
+    if (url.includes('/name/isopropanol/') || url.includes('/cid/')) {
+      const k = Object.keys(pubchemOnlyByCas).find(x => url.includes(x));
+      return { ok: true, json: () => fixture(`pubchem/isopropanol_${pubchemOnlyByCas[k]}.json`) };
+    }
+    return miss;
+  });
+  eq(r.source, 'PubChem (isopropanol)'); eq(r.cas, '67-63-0');
+  // CACTUS gives the CAS; PubChem knows the CAS and adds the hazards
+  r = await lookup({ name: 'IPA 70 %' }, async url => {
+    if (url.startsWith('https://cactus') && url.endsWith('/cas')) return json('67-63-0\n');
+    if (url.includes('/name/67-63-0/') || url.includes('/cid/') || url.includes('pug_view')) {
+      const k = Object.keys(pubchemOnlyByCas).find(x => url.includes(x));
+      return { ok: true, json: () => fixture(`pubchem/isopropanol_${pubchemOnlyByCas[k]}.json`) };
+    }
+    return miss;
+  });
+  eq(r.source, 'NCI CACTUS → PubChem'); ok(r.ghs.includes('H225'));
+  // only Wikidata knows it: its own data, subscript formula turned into plain digits
+  r = await lookup({ name: 'Imeglimin' }, async url => {
+    if (url.includes('wbsearchentities')) return json({ search: [{ id: 'Q1' }, { id: 'Q2' }] });
+    if (url.includes('wbgetentities')) return json({ entities: {
+      Q1: { claims: {} },
+      Q2: { labels: { en: { value: 'imeglimin' } }, aliases: { en: [{ value: 'EMD-387008' }] }, claims: {
+        P231: [{ mainsnak: { datavalue: { value: '775351-65-0' } } }],
+        P274: [{ mainsnak: { datavalue: { value: 'C₆H₁₃N₅' } } }] } } } });
+    return miss;
+  });
+  eq(r.source, 'Wikidata'); eq(r.formula, 'C6H13N5'); eq(r.cas, '775351-65-0'); eq(r.title, 'imeglimin');
 });
 
 // ---- search ----
