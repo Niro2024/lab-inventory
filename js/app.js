@@ -128,7 +128,7 @@ const typeTag = i => (i.type === 'sample' || i.type === 'device') ? h('span', { 
 const usedTag = i => i.status === 'used_up' ? h('span', { class: 'tag used' }, t(i.type === 'device' ? 'outOfUse' : 'usedUp')) : null;
 
 function itemCard(i, { actions } = {}) {
-  return h('li', { class: `card ${i.status === 'used_up' ? 'used' : ''}` },
+  return h('li', { class: `card type-${i.type || 'chemical'} ${i.status === 'used_up' ? 'used' : ''}` },
     h('a', { href: `#/item/${i.id}`, class: 'card-main' },
       h('div', { class: 'card-title' }, i.name,
         typeTag(i), usedTag(i)),
