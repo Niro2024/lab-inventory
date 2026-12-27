@@ -6,7 +6,7 @@ Starts cloudflared, reads the random https://...trycloudflare.com address it is 
 publishes it to docs/tunnel.json on GitHub. The page docs/index.html (GitHub Pages) reads that
 file and forwards visitors, so the printed QR codes never change. If cloudflared stops, it is
 started again and the new address is published. A quick tunnel can also go dead while cloudflared
-keeps running (after sleep or a network change): a watchdog checks the address every few minutes and
+keeps running (after sleep or a network change): a watchdog checks the address every minute and
 restarts cloudflared when it stops answering.
 """
 import argparse
@@ -28,7 +28,8 @@ GIT = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOG = ROOT / "backups" / "tunnel.log"  # backups/ is not committed
-CHECK_EVERY, MAX_FAILS = 300, 3  # seconds between checks; failed checks in a row before a restart
+CHECK_EVERY, RETRY_EVERY = 60, 20  # seconds between checks; and between checks while it is failing
+MAX_FAILS, MAX_FAILS_NEW = 4, 15   # failed checks in a row before a restart; a new address gets longer to appear in DNS
 
 
 def log(*parts):
@@ -77,17 +78,20 @@ def online():
 
 
 def watchdog(p, url):
-    fails = 0
-    while p.poll() is None:
-        time.sleep(CHECK_EVERY)
+    fails, limit = 0, MAX_FAILS_NEW
+    while True:
+        time.sleep(RETRY_EVERY if fails else CHECK_EVERY)
+        if p.poll() is not None:
+            return
         if answers(url):
-            fails = 0
+            fails, limit = 0, MAX_FAILS
         elif online():  # no internet at all is not the tunnel's fault
             fails += 1
             log("tunnel not answering", fails)
-            if fails >= MAX_FAILS:
+            if fails >= limit:
                 log("restarting cloudflared")
                 p.kill()
+                return
 
 
 def run_once(port):

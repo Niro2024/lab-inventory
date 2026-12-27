@@ -24,8 +24,9 @@
     (async () => {
       const msg = document.getElementById('msg');
       const fail = () => {
-        msg.innerHTML = 'The lab server is offline or restarting. Try again in a minute.<br>' +
-          'שרת המעבדה כבוי או מופעל מחדש. נסו שוב בעוד דקה.<br><a href="">Try again · נסו שוב</a>';
+        msg.innerHTML = 'The lab server is offline or restarting. Retrying automatically…<br>' +
+          'שרת המעבדה כבוי או מופעל מחדש. מנסה שוב אוטומטית…<br><a href="">Try again · נסו שוב</a>';
+        setTimeout(() => location.reload(), 20000);
       };
       try {
         const r = await fetch('tunnel.json?t=' + Date.now(), { cache: 'no-store' });
