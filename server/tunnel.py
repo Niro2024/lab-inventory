@@ -15,6 +15,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -28,6 +29,7 @@ GIT = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LOG = ROOT / "backups" / "tunnel.log"  # backups/ is not committed
+LOCK_PORT = 8766
 CHECK_EVERY, RETRY_EVERY = 60, 20  # seconds between checks; and between checks while it is failing
 MAX_FAILS, MAX_FAILS_NEW = 4, 15   # failed checks in a row before a restart; a new address gets longer to appear in DNS
 
@@ -112,8 +114,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args()
+    lock = socket.socket()  # held while running, so a second copy can be started safely: it just exits
+    lock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        lock.bind(("127.0.0.1", LOCK_PORT))
+    except OSError:
+        log("already running, second copy exits")
+        return
+    log("tunnel.py started, pid", os.getpid())
     while True:
-        run_once(a.port)
+        try:
+            run_once(a.port)
+        except Exception as e:  # e.g. a locked file or git trouble must not end the loop
+            log("error", repr(e))
         time.sleep(10)
 
 
